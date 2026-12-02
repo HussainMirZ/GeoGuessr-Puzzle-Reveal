@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GeoGuessr Puzzle Reveal (NMPZ)
 // @namespace    geoguessr-puzzle-reveal
-// @version      1.1.1
+// @version      1.2.0
 // @description  Hides the round image and rebuilds it piece by piece as a jigsaw puzzle. Made for NMPZ.
 // @match        https://www.geoguessr.com/*
 // @run-at       document-start
@@ -28,6 +28,7 @@
 
     FADE_TO_LIVE_WHEN_DONE: false, // when complete, fade out the puzzle and show the real view
     SHOW_HUD: true,             // the "12 / 24" counter + progress bar
+    SHOW_KEY_HINTS: true,       // small hotkey list in the bottom-left corner (press K to hide/show)
     BACKGROUND: '#0d0f14',
     Z_INDEX: 5,
     DEBUG: true,                // log what the script is doing to the browser console (F12)
@@ -39,6 +40,7 @@
       restart: 'n',    // re-capture the current view and start a fresh puzzle
       faster: ']',
       slower: '[',
+      hints: 'k',      // hide/show the hotkey list in the corner
     },
   };
   // ────────────────────────────────────────────────────────────────────
@@ -93,6 +95,15 @@
 #gpr-overlay .gpr-bar{width:160px;height:6px;border-radius:3px;background:rgba(255,255,255,.2);overflow:hidden}
 #gpr-overlay .gpr-bar>i{display:block;height:100%;width:0;background:#7cf;transition:width .4s}
 #gpr-overlay .gpr-tag{font-size:12px;opacity:.8;letter-spacing:.08em}
+#gpr-overlay.gpr-peek{background:transparent}
+#gpr-overlay.gpr-peek>:not(.gpr-keys){visibility:hidden}
+#gpr-overlay .gpr-keys{position:absolute;left:10px;bottom:10px;z-index:8;padding:6px 9px;border-radius:7px;
+  background:rgba(0,0,0,.5);color:rgba(255,255,255,.85);font-size:11px;line-height:1.55;opacity:.8}
+#gpr-overlay .gpr-keys.gpr-off{display:none}
+#gpr-overlay .gpr-keys .gpr-k{display:inline-block;width:48px;white-space:nowrap}
+#gpr-overlay .gpr-keys kbd{display:inline-block;min-width:15px;margin-right:3px;padding:0 3px;border-radius:3px;
+  background:rgba(255,255,255,.18);color:#fff;font:700 10px/15px ui-monospace,Menlo,Consolas,monospace;text-align:center}
+#gpr-overlay .gpr-keys .gpr-on{color:#7cf}
 `;
     document.head.appendChild(s);
   }
@@ -165,6 +176,37 @@
   }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // ───────────────────────────── key hints ─────────────────────────────
+  let hintsVisible = CONFIG.SHOW_KEY_HINTS;
+  function makeKeyHints() {
+    const K = CONFIG.KEYS;
+    const rows = [
+      [K.pause, 'Pause / resume', 'pause'],
+      [K.revealAll, 'Reveal all'],
+      [K.toggle, 'Peek at real view', 'peek'],
+      [K.restart, 'New snapshot'],
+      [`${K.slower} ${K.faster}`, 'Slower / faster'],
+      [K.hints, 'Hide this list'],
+    ];
+    const box = document.createElement('div');
+    box.className = 'gpr-keys' + (hintsVisible ? '' : ' gpr-off');
+    for (const [key, label, flag] of rows) {
+      const row = document.createElement('div');
+      if (flag) row.dataset.flag = flag;
+      const keyCol = document.createElement('span');
+      keyCol.className = 'gpr-k';
+      for (const part of String(key).split(' ')) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = part.toUpperCase();
+        keyCol.appendChild(kbd);
+      }
+      row.appendChild(keyCol);
+      row.appendChild(document.createTextNode(label));
+      box.appendChild(row);
+    }
+    return box;
+  }
+
   // ───────────────────────────── the puzzle ─────────────────────────────
   let lastRoundSig = null;
 
@@ -189,6 +231,8 @@
       this.loading.className = 'gpr-loading';
       this.loading.textContent = 'SHUFFLING…';
       this.el.appendChild(this.loading);
+      this.keys = makeKeyHints();
+      this.el.appendChild(this.keys);
       this.host.appendChild(this.el);
       this.fit();
 
@@ -445,7 +489,14 @@
     }
 
     updateHud() {
-      if (!this.hud) return;
+      if (this.keys) {
+        this.keys.classList.toggle('gpr-off', !hintsVisible);
+        const pause = this.keys.querySelector('[data-flag="pause"]');
+        const peek = this.keys.querySelector('[data-flag="peek"]');
+        if (pause) pause.classList.toggle('gpr-on', this.paused);
+        if (peek) peek.classList.toggle('gpr-on', this.el.classList.contains('gpr-peek'));
+      }
+      if (!this.hud || !this.pieces) return;
       const N = this.pieces.length;
       this.hud.querySelector('.gpr-count').textContent = `${this.placedCount} / ${N}`;
       this.hud.querySelector('.gpr-bar>i').style.width = (100 * this.placedCount) / N + '%';
@@ -543,7 +594,7 @@
   }
 
   function boot() {
-    log('loaded v1.1.1 on', location.pathname, '- type gprDebug() in this console if the puzzle does not show');
+    log('loaded v1.2.0 on', location.pathname, '- type gprDebug() in this console if the puzzle does not show');
     new MutationObserver(scheduleCheck).observe(document.documentElement, {
       childList: true, subtree: true, characterData: true,
     });
@@ -562,11 +613,12 @@
     let handled = true;
     if (k === K.pause) current.paused = !current.paused;
     else if (k === K.revealAll) current.revealAll();
-    else if (k === K.toggle) current.el.style.visibility = current.el.style.visibility === 'hidden' ? '' : 'hidden';
+    else if (k === K.toggle) current.el.classList.toggle('gpr-peek');
+    else if (k === K.hints) hintsVisible = !hintsVisible;
     else if (k === K.faster) current.speed = Math.min(8, current.speed * 2);
     else if (k === K.slower) current.speed = Math.max(0.25, current.speed / 2);
     else if (k === K.restart) { lastRoundSig = null; const c = current.canvas; current.destroy(); current = new Puzzle(c); }
     else handled = false;
-    if (handled) { e.stopPropagation(); current && current.updateHud && current.pieces && current.updateHud(); }
+    if (handled) { e.stopPropagation(); current && current.updateHud(); }
   }, true);
 })();

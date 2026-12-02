@@ -21,6 +21,9 @@ Tampermonkey checks this repository for updates on its own.
 | `H` | Hide or show the puzzle (peek at the real view) |
 | `N` | Take a new snapshot and restart the puzzle |
 | `[` / `]` | Slow down or speed up |
+| `K` | Hide or show the hotkey list in the corner |
+
+A small list of these keys sits in the bottom-left corner of the puzzle, so you don't need to come back here mid-game. Press `K` to hide it for a cleaner recording. `H` doesn't hide it, so you can always see how to get the puzzle back.
 
 ## Settings
 
@@ -37,6 +40,7 @@ Edit the `CONFIG` block at the top of the script (Tampermonkey dashboard → the
 | `LOOSE_ROTATION` | `true` | Drifting pieces spin |
 | `FADE_TO_LIVE_WHEN_DONE` | `false` | Fade back to the real view once complete |
 | `SHOW_HUD` | `true` | Show the piece counter and progress bar |
+| `SHOW_KEY_HINTS` | `true` | Show the hotkey list in the bottom-left corner when a puzzle starts |
 
 Note: if you edit the settings in Tampermonkey, an automatic update will overwrite your changes. Turn off updates for the script if you customise it.
 
