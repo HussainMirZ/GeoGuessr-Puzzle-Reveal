@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GeoGuessr Puzzle Reveal (NMPZ)
 // @namespace    geoguessr-puzzle-reveal
-// @version      1.0.0
+// @version      1.1.0
 // @description  Hides the round image and rebuilds it piece by piece as a jigsaw puzzle. Made for NMPZ.
 // @match        https://www.geoguessr.com/*
 // @run-at       document-start
@@ -30,6 +30,7 @@
     SHOW_HUD: true,             // the "12 / 24" counter + progress bar
     BACKGROUND: '#0d0f14',
     Z_INDEX: 5,
+    DEBUG: true,                // log what the script is doing to the browser console (F12)
 
     KEYS: {
       pause: 'p',      // pause / resume placing pieces
@@ -54,6 +55,7 @@
   };
 
   // ───────────────────────────── helpers ─────────────────────────────
+  const log = (...a) => CONFIG.DEBUG && console.log('%c[Puzzle Reveal]', 'color:#7cf;font-weight:bold', ...a);
   const rand = (a, b) => a + Math.random() * (b - a);
   const shuffle = (arr) => {
     for (let i = arr.length - 1; i > 0; i--) {
@@ -224,6 +226,11 @@
       this.src.width = this.canvas.width;
       this.src.height = this.canvas.height;
       this.src.getContext('2d').drawImage(this.canvas, 0, 0);
+      this.snapSig = signature(this.canvas);
+      this.changeTimer = 0;
+      this.changeCount = 0;
+      log('snapshot taken', this.src.width + 'x' + this.src.height,
+        this.snapSig === 'tainted' ? '(image is cross-origin: automatic new-round detection off, press N on a new round)' : '');
 
       const N = CONFIG.COLS * CONFIG.ROWS;
       this.order = shuffle([...Array(N).keys()]);
@@ -338,7 +345,26 @@
       p.el.style.transform = `translate(${p.x - p.hx}px,${p.y - p.hy}px) rotate(${p.rot}deg) scale(${s})`;
     }
 
+    // In NMPZ the view never changes during a round, so if the panorama changes
+    // (or goes blank) for a couple of seconds, a new round has started.
+    watchForNewRound(dt) {
+      if (!this.snapSig || this.snapSig === 'tainted' || this.stale) return;
+      this.changeTimer += dt;
+      if (this.changeTimer < 1) return;
+      this.changeTimer = 0;
+      const sig = signature(this.canvas);
+      if (sig === 'tainted') return;
+      const changed = isBlank(sig) || sigDiff(sig, this.snapSig) > 10;
+      this.changeCount = changed ? this.changeCount + 1 : 0;
+      if (this.changeCount >= 2) {
+        log('panorama changed: new round detected');
+        lastRoundSig = this.snapSig;
+        this.stale = true;
+      }
+    }
+
     tick(dt) {
+      this.watchForNewRound(dt);
       // Rebuild if the window/panorama was resized.
       const c = this.canvas.getBoundingClientRect();
       if (Math.abs(c.width - this.W) > 2 || Math.abs(c.height - this.H) > 2) this.build();
@@ -429,16 +455,12 @@
   }
 
   // ───────────────────────────── round detection ─────────────────────────────
-  function findPanoCanvas() {
+  const MAP_ANCESTOR = '[class*="guess-map" i], [class*="guessMap" i], [class*="result" i], [data-qa*="guess-map" i], [class*="minimap" i]';
+
+  function biggest(list) {
     let best = null, bestArea = 0;
-    for (const c of document.querySelectorAll('canvas')) {
+    for (const c of list) {
       if (c.closest('#gpr-overlay')) continue;
-      const looksLikePano =
-        c.classList.contains('widget-scene-canvas') ||
-        !!c.closest('[class*="panorama" i], [data-qa*="panorama" i]');
-      if (!looksLikePano && !webglCanvases.has(c)) continue;
-      // never treat the guess map / result map as the panorama
-      if (c.closest('[class*="guess-map" i], [class*="guessMap" i], [class*="result" i], [data-qa*="guess-map" i]')) continue;
       const r = c.getBoundingClientRect();
       const area = r.width * r.height;
       if (area > bestArea) { best = c; bestArea = area; }
@@ -446,6 +468,35 @@
     if (!best || bestArea < innerWidth * innerHeight * 0.25) return null;
     return best;
   }
+
+  function findPanoCanvas() {
+    const all = [...document.querySelectorAll('canvas')];
+    // 1) Google's Street View canvas class
+    const scene = biggest(all.filter((c) => c.classList.contains('widget-scene-canvas') || c.closest('.widget-scene')));
+    if (scene) return scene;
+    // 2) a canvas inside something GeoGuessr calls a panorama
+    const pano = biggest(all.filter((c) => c.closest('[class*="panorama" i], [data-qa*="panorama" i]')));
+    if (pano) return pano;
+    // 3) the largest WebGL canvas that isn't inside a map
+    return biggest(all.filter((c) => webglCanvases.has(c) && !c.closest(MAP_ANCESTOR)));
+  }
+
+  // Type gprDebug() in the browser console to see what the script can find.
+  window.gprDebug = function () {
+    const rows = [...document.querySelectorAll('canvas')].filter((c) => !c.closest('#gpr-overlay')).map((c) => {
+      const r = c.getBoundingClientRect();
+      const chain = [];
+      for (let e = c.parentElement; e && chain.length < 6; e = e.parentElement) {
+        chain.push((e.getAttribute('data-qa') ? `[data-qa=${e.getAttribute('data-qa')}]` : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : e.tagName.toLowerCase()));
+      }
+      return { size: `${Math.round(r.width)}x${Math.round(r.height)}`, webgl: webglCanvases.has(c), class: c.className, parents: chain.join(' < ') };
+    });
+    console.table(rows);
+    const chosen = findPanoCanvas();
+    console.log('[Puzzle Reveal] url:', location.pathname, '| chosen canvas:', chosen, '| puzzle active:', !!current,
+      '| round element:', document.querySelector('[data-qa="round-number"]')?.textContent);
+    return rows.length + ' canvases listed above';
+  };
 
   const canvasIds = new WeakMap();
   let nextCanvasId = 1;
@@ -455,21 +506,25 @@
     return `${location.pathname}|${round ? round.textContent.trim() : ''}|${canvasIds.get(canvas)}`;
   }
 
-  let current = null, currentKey = null;
+  let current = null, currentKey = null, lastStatus = '';
+  function status(msg) { if (msg !== lastStatus) { lastStatus = msg; log(msg); } }
 
   function check() {
     const canvas = findPanoCanvas();
     const visible = canvas && canvas.getBoundingClientRect().width > 0 &&
       (!canvas.checkVisibility || canvas.checkVisibility());
     if (!visible) {
+      status(canvas ? 'panorama hidden' : 'no panorama found on this page');
       if (current) { current.destroy(); current = null; }
       currentKey = null;
       return;
     }
     const key = roundKey(canvas);
-    if (key !== currentKey || !current || !current.el.isConnected) {
+    if (key !== currentKey || !current || !current.el.isConnected || current.stale) {
       if (current) current.destroy();
       currentKey = key;
+      status('starting puzzle on ' + location.pathname + ' (' + key + ')');
+      lastStatus = '';
       current = new Puzzle(canvas);
     }
   }
@@ -482,6 +537,7 @@
   }
 
   function boot() {
+    log('loaded v1.1.0 on', location.pathname, '- type gprDebug() in this console if the puzzle does not show');
     new MutationObserver(scheduleCheck).observe(document.documentElement, {
       childList: true, subtree: true, characterData: true,
     });

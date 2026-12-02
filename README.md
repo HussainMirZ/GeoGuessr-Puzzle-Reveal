@@ -48,4 +48,13 @@ Note: if you edit the settings in Tampermonkey, an automatic update will overwri
 
 ## Troubleshooting
 
-The script finds the Street View image by guessing at GeoGuessr's page layout, and that layout can change. If the puzzle doesn't appear, or covers the wrong thing (such as the results map), open an issue with what you see when you right-click the Street View image and choose **Inspect**. If a snapshot comes out half-loaded, press `N` to retake it.
+Works in normal games, challenges and duels. In duels there's no round counter, so the script spots a new round when the Street View image changes.
+
+If the puzzle doesn't show up:
+
+1. **Check the script is running.** Press F12, open the **Console** tab and reload the page. You should see a line starting with `[Puzzle Reveal] loaded`. If you don't:
+   - In Chrome or Edge, open the extensions page, click **Details** on Tampermonkey and turn on **Allow User Scripts** (newer versions also call this Developer mode). Then reload GeoGuessr.
+   - Make sure the script is switched on in the Tampermonkey dashboard.
+2. **See what it found.** While you're in a round, type `gprDebug()` in the console and press Enter. It prints a table of every canvas on the page and which one it picked as the Street View image. Open an issue with a screenshot of that table and the `[Puzzle Reveal]` lines.
+
+If a snapshot comes out half-loaded, or a new round doesn't reshuffle, press `N` to take a new snapshot. Set `DEBUG: false` in the settings to turn off the console messages.
