@@ -7,7 +7,7 @@ It's made for **NMPZ** (no moving, panning or zooming), where the view is static
 ## Install
 
 1. Install the [Tampermonkey](https://www.tampermonkey.net/) browser extension.
-2. Open [the script's raw file](https://raw.githubusercontent.com/HussainMirZ/geoguessr-puzzle-reveal/main/geoguessr-puzzle-reveal.user.js). Tampermonkey will offer to install it.
+2. Open [the script's raw file](https://raw.githubusercontent.com/HussainMirZ/GeoGuessr-Puzzle-Reveal/main/geoguessr-puzzle-reveal.user.js). Tampermonkey will offer to install it.
 3. Start a GeoGuessr game or challenge with NMPZ on.
 
 Tampermonkey checks this repository for updates on its own.

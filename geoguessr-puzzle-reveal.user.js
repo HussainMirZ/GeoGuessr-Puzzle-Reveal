@@ -6,8 +6,8 @@
 // @match        https://www.geoguessr.com/*
 // @run-at       document-start
 // @grant        none
-// @downloadURL  https://raw.githubusercontent.com/HussainMirZ/geoguessr-puzzle-reveal/main/geoguessr-puzzle-reveal.user.js
-// @updateURL    https://raw.githubusercontent.com/HussainMirZ/geoguessr-puzzle-reveal/main/geoguessr-puzzle-reveal.user.js
+// @downloadURL  https://raw.githubusercontent.com/HussainMirZ/GeoGuessr-Puzzle-Reveal/main/geoguessr-puzzle-reveal.user.js
+// @updateURL    https://raw.githubusercontent.com/HussainMirZ/GeoGuessr-Puzzle-Reveal/main/geoguessr-puzzle-reveal.user.js
 // ==/UserScript==
 
 (function () {
