@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GeoGuessr Puzzle Reveal (NMPZ)
 // @namespace    geoguessr-puzzle-reveal
-// @version      1.1.0
+// @version      1.1.1
 // @description  Hides the round image and rebuilds it piece by piece as a jigsaw puzzle. Made for NMPZ.
 // @match        https://www.geoguessr.com/*
 // @run-at       document-start
@@ -131,33 +131,37 @@
     return p;
   }
 
-  // Small fingerprint of a canvas to know when the new image has finished loading.
+  // Small greyscale fingerprint of a canvas, used to tell when the image has loaded
+  // and when it has changed (a new round).
+  const PROBE = 32;
   const probe = document.createElement('canvas');
-  probe.width = probe.height = 16;
+  probe.width = probe.height = PROBE;
   const probeCtx = probe.getContext('2d', { willReadFrequently: true });
   function signature(canvas) {
     try {
-      probeCtx.clearRect(0, 0, 16, 16);
-      probeCtx.drawImage(canvas, 0, 0, 16, 16);
-      return probeCtx.getImageData(0, 0, 16, 16).data;
+      probeCtx.clearRect(0, 0, PROBE, PROBE);
+      probeCtx.drawImage(canvas, 0, 0, PROBE, PROBE);
+      const d = probeCtx.getImageData(0, 0, PROBE, PROBE).data;
+      const lum = new Uint8Array(PROBE * PROBE);
+      for (let i = 0; i < lum.length; i++) lum[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+      return lum;
     } catch (e) {
       return 'tainted';
     }
   }
   function isBlank(sig) {
-    let sum = 0, sum2 = 0, n = 0;
-    for (let i = 0; i < sig.length; i += 4) {
-      const l = sig[i] * 0.3 + sig[i + 1] * 0.59 + sig[i + 2] * 0.11;
-      sum += l; sum2 += l * l; n++;
-    }
-    const mean = sum / n;
-    return sum2 / n - mean * mean < 25;
+    let sum = 0, sum2 = 0;
+    for (const l of sig) { sum += l; sum2 += l * l; }
+    const mean = sum / sig.length;
+    return sum2 / sig.length - mean * mean < 25;
   }
+  // Fraction (0–1) of the image that looks different. A static NMPZ view stays near 0;
+  // a new location changes a big part of the picture even if the overall colours are similar.
   function sigDiff(a, b) {
-    if (!a || !b || typeof a === 'string' || typeof b === 'string') return 255;
-    let d = 0;
-    for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]);
-    return d / a.length;
+    if (!a || !b || typeof a === 'string' || typeof b === 'string') return 1;
+    let changed = 0;
+    for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 24) changed++;
+    return changed / a.length;
   }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -209,8 +213,8 @@
         await sleep(250);
         const sig = signature(this.canvas);
         if (sig === 'tainted') { await sleep(2500); return; }
-        if (isBlank(sig) || (lastRoundSig && sigDiff(sig, lastRoundSig) < 3)) { prev = null; stable = 0; continue; }
-        stable = prev && sigDiff(sig, prev) < 1.5 ? stable + 1 : 0;
+        if (isBlank(sig) || (lastRoundSig && sigDiff(sig, lastRoundSig) < 0.05)) { prev = null; stable = 0; continue; }
+        stable = prev && sigDiff(sig, prev) < 0.01 ? stable + 1 : 0;
         prev = sig;
         if (stable >= 3) break; // unchanged for ~0.75s → tiles finished loading
       }
@@ -350,14 +354,15 @@
     watchForNewRound(dt) {
       if (!this.snapSig || this.snapSig === 'tainted' || this.stale) return;
       this.changeTimer += dt;
-      if (this.changeTimer < 1) return;
+      if (this.changeTimer < 0.5) return;
       this.changeTimer = 0;
       const sig = signature(this.canvas);
       if (sig === 'tainted') return;
-      const changed = isBlank(sig) || sigDiff(sig, this.snapSig) > 10;
+      const diff = sigDiff(sig, this.snapSig);
+      const changed = isBlank(sig) || diff > 0.12;
       this.changeCount = changed ? this.changeCount + 1 : 0;
       if (this.changeCount >= 2) {
-        log('panorama changed: new round detected');
+        log(`new round detected (${Math.round(diff * 100)}% of the image changed)`);
         lastRoundSig = this.snapSig;
         this.stale = true;
       }
@@ -461,6 +466,7 @@
     let best = null, bestArea = 0;
     for (const c of list) {
       if (c.closest('#gpr-overlay')) continue;
+      if (c.checkVisibility && !c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const r = c.getBoundingClientRect();
       const area = r.width * r.height;
       if (area > bestArea) { best = c; bestArea = area; }
@@ -537,7 +543,7 @@
   }
 
   function boot() {
-    log('loaded v1.1.0 on', location.pathname, '- type gprDebug() in this console if the puzzle does not show');
+    log('loaded v1.1.1 on', location.pathname, '- type gprDebug() in this console if the puzzle does not show');
     new MutationObserver(scheduleCheck).observe(document.documentElement, {
       childList: true, subtree: true, characterData: true,
     });
